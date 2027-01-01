@@ -64,6 +64,40 @@ GITHUB_WEBHOOK_SECRET=your-webhook-secret \
 
 Endpoints: `POST /webhook`, `GET /healthz`, `GET /metrics`.
 
+### Local development with smee.io
+
+GitHub can't deliver webhooks to `localhost`, so during development you can use [smee.io](https://smee.io) to relay them to the local server.
+
+#### Setup
+
+1. Open https://smee.io and click **Start a new channel**.
+2. Set the channel URL as the **Webhook URL** in the GitHub App settings.
+3. Start the server (default port is `8080`; set `PORT=8000` if you prefer `8000`):
+
+   ```bash
+   GITHUB_APP_ID=123456 \
+   GITHUB_PRIVATE_KEY_PATH=/path/to/app.private-key.pem \
+   GITHUB_WEBHOOK_SECRET=your-webhook-secret \
+   PORT=8080 \
+   go run ./cmd/server
+   ```
+
+4. In a second terminal, start the relay (match the port you started the server on):
+
+   ```bash
+   npx smee-client --url https://smee.io/<your-channel> --target http://localhost:8080/webhook
+   ```
+
+5. Open a pull request on the test repository. The server should receive a `pull_request` event.
+
+#### Troubleshooting
+
+- **Nothing arrives:** check that both terminals are running and the app is installed on the test repository.
+- **404 error:** verify the target URL ends with `/webhook` (the server handles `POST /webhook`).
+- **Signature mismatch (`401`):** check that the server (`GITHUB_WEBHOOK_SECRET`) and the GitHub App use the same secret. A relay can also alter the request body, which breaks the HMAC signature.
+
+> smee.io is for development only. Use test repositories, and use the server's own HTTPS URL in production.
+
 ## Privacy & Limits
 
 - **No code execution:** CI Access Diff never checks out or runs repository code.

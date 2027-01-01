@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/devangc006/ci-access-diff/internal/parser"
@@ -319,18 +320,18 @@ func emitJobGrants(
 	hasPrivilegedAccess := len(perms) > 0 || hasSecrets
 
 	checkoutNote := ""
-	blockedByCheckoutV7 := checkout.isPRHead && !checkout.viaRunScript && !checkout.isArtifactDL &&
+	blockedByCheckout := checkout.isPRHead && !checkout.viaRunScript && !checkout.isArtifactDL &&
 		(trig.eventName == "pull_request_target" || trig.eventName == "workflow_run") &&
-		isCheckoutV7OrNewer(checkout.checkoutRef) && !checkout.allowUnsafePR
-	if blockedByCheckoutV7 {
-		checkoutNote = "actions/checkout v7+ blocks common fork PR checkouts unless allow-unsafe-pr-checkout: true"
+		checkoutBlocksForkPR(checkout.checkoutRef) && !checkout.allowUnsafePR
+	if blockedByCheckout {
+		checkoutNote = "this actions/checkout version blocks common fork PR checkouts unless allow-unsafe-pr-checkout: true"
 	}
 
 	// Emit permission grants (or unknown default sentinel when omitted).
 	if permsDeclared {
 		for _, scope := range perms {
 			certainty := baseCertainty(jobCond, checkout, execAfter, "")
-			if blockedByCheckoutV7 && certainty == CertaintyConfirmed {
+			if blockedByCheckout && certainty == CertaintyConfirmed {
 				certainty = CertaintyPossible
 			}
 			path := buildTokenPath(pathPrefix, checkout, execAfter, scope)
@@ -390,7 +391,7 @@ func emitJobGrants(
 	// Emit secret grants for every named secret referenced by the job (or its composite actions).
 	for _, sec := range jobSecrets {
 		certainty := baseCertainty(jobCond, checkout, execAfter, sec.condition)
-		if blockedByCheckoutV7 && certainty == CertaintyConfirmed {
+		if blockedByCheckout && certainty == CertaintyConfirmed {
 			certainty = CertaintyPossible
 		}
 		line := sec.stepLine
@@ -538,6 +539,10 @@ func isUnpinnedThirdPartyAction(uses string) bool {
 	}
 	at := strings.LastIndexByte(trimmed, '@')
 	if at <= 0 || at == len(trimmed)-1 {
+		return false
+	}
+	owner, _, _ := strings.Cut(strings.ToLower(trimmed), "/")
+	if owner == "actions" || owner == "github" {
 		return false
 	}
 	ref := trimmed[at+1:]
@@ -796,7 +801,7 @@ func inspectFlatSteps(eventName string, steps []flatStep) (checkoutInfo, *execIn
 					line:         step.line,
 					stepName:     step.label,
 					condition:    step.condition,
-					desc:         "checks out PR head",
+					desc:         runCheckoutDesc(step.run),
 					viaRunScript: true,
 					pathExtra:    step.pathExtra,
 				}
@@ -815,6 +820,14 @@ func inspectFlatSteps(eventName string, steps []flatStep) (checkoutInfo, *execIn
 	return checkout, execAfter
 }
 
+// runCheckoutDesc names the command that brought PR code into the workspace.
+func runCheckoutDesc(script string) string {
+	if ghPRCheckoutRE.MatchString(script) {
+		return "runs gh pr checkout"
+	}
+	return "fetches the PR ref with git"
+}
+
 func actionRef(uses string) string {
 	idx := strings.LastIndexByte(uses, '@')
 	if idx < 0 || idx == len(uses)-1 {
@@ -823,19 +836,27 @@ func actionRef(uses string) string {
 	return strings.TrimSpace(uses[idx+1:])
 }
 
-func isCheckoutV7OrNewer(ref string) bool {
-	if ref == "" {
+var checkoutVersionRE = regexp.MustCompile(`^v?(\d+)(?:\.(\d+)(?:\.(\d+))?)?$`)
+
+// checkoutBlocksForkPR reports whether this actions/checkout ref refuses common
+// fork PR checkouts. v7+ has the block; v2-v6 received it as a backport
+// (2.8.0, 3.7.0, 4.4.0, 5.1.0, 6.1.0). Floating major tags pick it up, older
+// minor and patch pins do not. SHAs and branches are not judged here.
+func checkoutBlocksForkPR(ref string) bool {
+	m := checkoutVersionRE.FindStringSubmatch(ref)
+	if m == nil {
 		return false
 	}
-	lower := strings.ToLower(strings.TrimPrefix(ref, "v"))
-	if len(lower) == 0 || lower[0] < '0' || lower[0] > '9' {
+	major, err := strconv.Atoi(m[1])
+	if err != nil || major < 2 {
 		return false
 	}
-	major := 0
-	for i := 0; i < len(lower) && lower[i] >= '0' && lower[i] <= '9'; i++ {
-		major = major*10 + int(lower[i]-'0')
+	if major >= 7 || m[2] == "" {
+		return true
 	}
-	return major >= 7
+	firstMinor := map[int]int{2: 8, 3: 7, 4: 4, 5: 1, 6: 1}
+	minor, err := strconv.Atoi(m[2])
+	return err == nil && minor >= firstMinor[major]
 }
 
 func isDownloadArtifactAction(s flatStep) bool {

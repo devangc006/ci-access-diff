@@ -237,3 +237,16 @@ jobs:
 		_ = Build(wfs)
 	}
 }
+
+func TestCheckoutBlocksForkPR(t *testing.T) {
+	cases := map[string]bool{
+		"v1": false, "v2": true, "v4": true, "v7": true,
+		"v4.3.1": false, "v4.4.0": true, "v6.0.2": false, "v6.1.0": true,
+		"main": false, "de0fac2e4500dabe0009e67214ff5f5447ce83dd": false,
+	}
+	for ref, want := range cases {
+		if got := checkoutBlocksForkPR(ref); got != want {
+			t.Errorf("checkoutBlocksForkPR(%q) = %v, want %v", ref, got, want)
+		}
+	}
+}

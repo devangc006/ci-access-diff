@@ -41,4 +41,19 @@ func (r *Registry) Evaluate(ag *graph.AccessGraph) {
 			ag.Findings[f.Key()] = f
 		}
 	}
+	dropCoveredTokenFindings(ag)
+}
+
+// dropCoveredTokenFindings removes R4 findings for grants already reported by R1 or R2.
+func dropCoveredTokenFindings(ag *graph.AccessGraph) {
+	for key := range ag.Findings {
+		if key.RuleID != "R4" {
+			continue
+		}
+		_, r1 := ag.Findings[graph.FindingKey{RuleID: "R1", Grant: key.Grant}]
+		_, r2 := ag.Findings[graph.FindingKey{RuleID: "R2", Grant: key.Grant}]
+		if r1 || r2 {
+			delete(ag.Findings, key)
+		}
+	}
 }

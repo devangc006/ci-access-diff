@@ -5,6 +5,7 @@ runs:
     - uses: actions/checkout@v4
       with:
         ref: ${{ github.event.pull_request.head.sha }}
+        allow-unsafe-pr-checkout: true
     - name: npm install
       env:
         NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
