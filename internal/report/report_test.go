@@ -43,6 +43,32 @@ func TestFormatMarkdownEscapesRepoText(t *testing.T) {
 	}
 }
 
+func TestFormatMarkdownNeutralizesMentionsAndShowsPartial(t *testing.T) {
+	res := diff.Result{
+		Unresolved: []string{"caller.yml: failed to resolve ./.github/workflows/missing.yml"},
+		Partial:    true,
+		AddedFindings: []graph.Finding{
+			{
+				RuleID:   "R3",
+				Severity: graph.SeverityHigh,
+				Title:    "Ping @everyone via PR title",
+				Why:      "Runs @admin command",
+				Fix:      "Use env var",
+				Grant:    graph.Grant{Certainty: graph.CertaintyConfirmed},
+				Evidence: graph.Evidence{Path: []string{"ci.yml", "job @bot"}},
+			},
+		},
+	}
+
+	out := FormatMarkdown(res)
+	if strings.Contains(out, "@everyone") || strings.Contains(out, "@admin") || strings.Contains(out, "@bot") {
+		t.Fatalf("expected @mentions to be neutralized:\n%s", out)
+	}
+	if !strings.Contains(out, "Incomplete analysis") || !strings.Contains(out, "missing.yml") {
+		t.Fatalf("expected partial analysis warning in report:\n%s", out)
+	}
+}
+
 func TestFormatJSONValid(t *testing.T) {
 	res := diff.Result{}
 	out, err := FormatJSON(res)

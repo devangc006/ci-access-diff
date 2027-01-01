@@ -73,3 +73,17 @@ runs:
 		t.Fatal("expected cached ActionMetadata pointer to be reused")
 	}
 }
+
+func FuzzResolveUses(f *testing.F) {
+	f.Add("./.github/workflows/ci.yml")
+	f.Add("../../../etc/passwd")
+	f.Add("./.github/actions/setup")
+	f.Add("/abs/path.yml")
+	f.Add(`.\windows\path`)
+	f.Add("")
+	res := New(NewLocalFileReader(f.TempDir()))
+	f.Fuzz(func(t *testing.T, uses string) {
+		_, _ = res.ResolveWorkflow(context.Background(), uses)
+		_, _ = res.ResolveAction(context.Background(), uses)
+	})
+}

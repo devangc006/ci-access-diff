@@ -1,6 +1,7 @@
 package graph
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/devangc006/ci-access-diff/internal/parser"
@@ -125,5 +126,114 @@ jobs:
 		if _, ok := ag.Grants[g]; !ok {
 			t.Fatalf("missing expected grant %+v", g)
 		}
+	}
+}
+
+func TestBuildCheckoutV7MarksPossibleUnlessAllowUnsafe(t *testing.T) {
+	v7 := buildFromYAML(t, "ci.yml", `
+name: CI
+on: pull_request_target
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm install
+`)
+	wantPossible := Grant{Actor: ActorFork, Code: CodePRHead, Capability: "secret:NPM_TOKEN", Workflow: "ci.yml", Job: "test", Certainty: CertaintyPossible}
+	rec, ok := v7.Grants[wantPossible]
+	if !ok {
+		t.Fatalf("expected v7 checkout without opt-out to be marked possible, got %+v", v7.Grants)
+	}
+	if rec.Evidence.CheckoutNote == "" {
+		t.Fatal("expected checkout note explaining v7 block")
+	}
+
+	v7Unsafe := buildFromYAML(t, "ci.yml", `
+name: CI
+on: pull_request_target
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          allow-unsafe-pr-checkout: true
+      - env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm install
+`)
+	wantConfirmed := Grant{Actor: ActorFork, Code: CodePRHead, Capability: "secret:NPM_TOKEN", Workflow: "ci.yml", Job: "test", Certainty: CertaintyConfirmed}
+	if _, ok := v7Unsafe.Grants[wantConfirmed]; !ok {
+		t.Fatalf("expected allow-unsafe-pr-checkout: true to be confirmed, got %+v", v7Unsafe.Grants)
+	}
+}
+
+func TestBuildWorkflowRunDownloadArtifactTaintsJob(t *testing.T) {
+	ag := buildFromYAML(t, "ci.yml", `
+name: After
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+permissions:
+  contents: write
+jobs:
+  process:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pr-build
+      - env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: ./run-downloaded.sh
+`)
+	want := Grant{Actor: ActorFork, Code: CodePRHead, Capability: "secret:NPM_TOKEN", Workflow: "ci.yml", Job: "process", Certainty: CertaintyConfirmed}
+	if _, ok := ag.Grants[want]; !ok {
+		t.Fatalf("expected workflow_run artifact download to taint subsequent secret grant, got %+v", ag.Grants)
+	}
+}
+
+func BenchmarkAnalyze50Workflows(b *testing.B) {
+	src := []byte(`
+name: CI
+on:
+  pull_request_target:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: install
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm install
+`)
+	wfs := make([]*parser.ParsedWorkflow, 0, 50)
+	for i := 0; i < 50; i++ {
+		pw, err := parser.ParseWorkflow(fmt.Sprintf("wf-%02d.yml", i), src)
+		if err != nil {
+			b.Fatal(err)
+		}
+		wfs = append(wfs, pw)
+	}
+
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = Build(wfs)
 	}
 }

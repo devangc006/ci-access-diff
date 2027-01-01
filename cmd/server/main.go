@@ -84,10 +84,10 @@ func run(logger *slog.Logger) error {
 	)
 	queue.Start(ctx, cfg.workers)
 
-	// Resume pending jobs persisted before a restart.
+	// Resume pending jobs persisted before a restart without re-inserting.
 	if pending, err := db.PendingJobs(ctx, cfg.queueSize); err == nil {
 		for _, rec := range pending {
-			_ = queue.Enqueue(webhook.Job{
+			_ = queue.EnqueueExisting(webhook.Job{
 				DeliveryID:     rec.DeliveryID,
 				InstallationID: rec.InstallationID,
 				Owner:          rec.Owner,

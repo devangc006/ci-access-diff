@@ -83,3 +83,59 @@ func TestCompareEscalationNotReportedAsRemoved(t *testing.T) {
 		t.Fatalf("expected narrowing to report old wide grant as removed, got %+v", rev.RemovedGrants)
 	}
 }
+
+func TestCompareJobRenameDoesNotReportNewAccess(t *testing.T) {
+	base := graph.NewAccessGraph()
+	base.AddGrant(graph.GrantRecord{Grant: graph.Grant{
+		Actor: graph.ActorWriter, Code: graph.CodeBase, Capability: "secret:NPM_TOKEN",
+		Workflow: "ci.yml", Job: "build_old", Certainty: graph.CertaintyConfirmed,
+	}})
+	base.AddGrant(graph.GrantRecord{Grant: graph.Grant{
+		Actor: graph.ActorWriter, Code: graph.CodeBase, Capability: "token:contents:write",
+		Workflow: "ci.yml", Job: "build_old", Certainty: graph.CertaintyConfirmed,
+	}})
+
+	head := graph.NewAccessGraph()
+	head.AddGrant(graph.GrantRecord{Grant: graph.Grant{
+		Actor: graph.ActorWriter, Code: graph.CodeBase, Capability: "secret:NPM_TOKEN",
+		Workflow: "ci.yml", Job: "build_new", Certainty: graph.CertaintyConfirmed,
+	}})
+	head.AddGrant(graph.GrantRecord{Grant: graph.Grant{
+		Actor: graph.ActorWriter, Code: graph.CodeBase, Capability: "token:contents:write",
+		Workflow: "ci.yml", Job: "build_new", Certainty: graph.CertaintyConfirmed,
+	}})
+
+	res := Compare(base, head)
+	if len(res.AddedGrants) != 0 || len(res.RemovedGrants) != 0 {
+		t.Fatalf("expected renamed job to match without new/removed grants, got %+v", res)
+	}
+}
+
+func TestExceedsThresholdHighRequiresConfirmed(t *testing.T) {
+	possibleHigh := Result{
+		AddedFindings: []graph.Finding{
+			{RuleID: "R1", Severity: graph.SeverityHigh, Grant: graph.Grant{Certainty: graph.CertaintyPossible}},
+		},
+	}
+	if possibleHigh.ExceedsThreshold("high") {
+		t.Fatal("possible High finding should not fail default high threshold")
+	}
+
+	unknownHigh := Result{
+		AddedFindings: []graph.Finding{
+			{RuleID: "R1", Severity: graph.SeverityHigh, Grant: graph.Grant{Certainty: graph.CertaintyUnknown}},
+		},
+	}
+	if unknownHigh.ExceedsThreshold("high") {
+		t.Fatal("unknown High finding should not fail default high threshold")
+	}
+
+	confirmedHigh := Result{
+		AddedFindings: []graph.Finding{
+			{RuleID: "R1", Severity: graph.SeverityHigh, Grant: graph.Grant{Certainty: graph.CertaintyConfirmed}},
+		},
+	}
+	if !confirmedHigh.ExceedsThreshold("high") {
+		t.Fatal("confirmed High finding must fail default high threshold")
+	}
+}

@@ -190,3 +190,48 @@ func TestQueueProcessesJobsAndShutsDownCleanly(t *testing.T) {
 	cancel()
 	q.Wait()
 }
+
+func TestHandlerInstallationDeletedCallsUninstall(t *testing.T) {
+	secret := []byte("secret")
+	var deletedID int64
+	h := NewHandler(secret, &fakeEnqueuer{})
+	h.SetUninstallHandler(func(id int64) error {
+		deletedID = id
+		return nil
+	})
+	body := []byte(`{"action":"deleted","installation":{"id":555}}`)
+	req := httptest.NewRequest(http.MethodPost, "/webhook", bytes.NewReader(body))
+	req.Header.Set("X-GitHub-Event", "installation")
+	req.Header.Set("X-Hub-Signature-256", sign(secret, body))
+
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK || deletedID != 555 {
+		t.Fatalf("status=%d deletedID=%d", rr.Code, deletedID)
+	}
+}
+
+func TestQueueRecoversFromWorkerPanic(t *testing.T) {
+	done := make(chan struct{})
+	q := NewQueue(2, func(ctx context.Context, job Job) error {
+		if job.PRNumber == 1 {
+			panic("unexpected crash")
+		}
+		close(done)
+		return nil
+	}, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	q.Start(ctx, 1)
+
+	q.Enqueue(Job{PRNumber: 1})
+	q.Enqueue(Job{PRNumber: 2})
+
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("worker did not recover from panic to process next job")
+	}
+	cancel()
+	q.Wait()
+}

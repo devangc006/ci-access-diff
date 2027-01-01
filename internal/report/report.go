@@ -3,11 +3,15 @@ package report
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/devangc006/ci-access-diff/internal/diff"
 	"github.com/devangc006/ci-access-diff/internal/graph"
 )
+
+// mentionRE matches standalone GitHub @mentions (excluding action refs like owner/repo@v2).
+var mentionRE = regexp.MustCompile(`(^|[^A-Za-z0-9._/-])@([A-Za-z0-9][A-Za-z0-9_-]*)`)
 
 // FormatMarkdown renders a diff.Result as readable Markdown suitable for CLI output
 // or a pull request comment. Repository-sourced text is sanitized to prevent
@@ -154,7 +158,7 @@ func formatPath(parts []string) string {
 
 func escapeCode(s string) string {
 	s = strings.ReplaceAll(s, "`", "'")
-	s = strings.ReplaceAll(s, "@", "@\u200b")
+	s = neutralizeMentions(s)
 	s = strings.ReplaceAll(s, "\r", " ")
 	s = strings.ReplaceAll(s, "\n", " ")
 	return s
@@ -164,11 +168,14 @@ func escapeInline(s string) string {
 	r := strings.NewReplacer(
 		"<", "&lt;",
 		">", "&gt;",
-		"@", "@\u200b",
 		"\r", " ",
 		"\n", " ",
 	)
-	return r.Replace(s)
+	return neutralizeMentions(r.Replace(s))
+}
+
+func neutralizeMentions(s string) string {
+	return mentionRE.ReplaceAllString(s, "$1@\u200b$2")
 }
 
 func plural(n int, singular, plural string) string {

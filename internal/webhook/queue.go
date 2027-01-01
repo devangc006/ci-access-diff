@@ -136,6 +136,16 @@ func (q *Queue) Enqueue(job Job) bool {
 		}
 	}
 
+	return q.push(job)
+}
+
+// EnqueueExisting submits an already-persisted job directly to the worker pool
+// (used when resuming pending jobs from SQLite on restart).
+func (q *Queue) EnqueueExisting(job Job) bool {
+	return q.push(job)
+}
+
+func (q *Queue) push(job Job) bool {
 	// Cancel any currently running older job for the same PR.
 	q.cancelInFlight(job)
 

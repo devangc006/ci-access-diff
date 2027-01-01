@@ -28,7 +28,7 @@ func (R6UnpinnedActions) Evaluate(ag *graph.AccessGraph) []graph.Finding {
 			Severity: graph.SeverityMedium,
 			Title:    fmt.Sprintf("Unpinned third-party action %s in job with secrets", ref),
 			Why:      "Tags and branch refs are mutable. If the upstream action is compromised or repointed, attacker code can run with access to this job's secrets.",
-			Fix:      "Pin the action to a full 40-character commit SHA (e.g. owner/repo@<sha> # v4).",
+			Fix:      "Pin the action to a full 40-character commit SHA (e.g. owner/repo@COMMIT_SHA # v4).",
 			Grant:    g,
 			Evidence: ev,
 		})

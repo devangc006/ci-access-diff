@@ -46,7 +46,7 @@ GITHUB_WEBHOOK_SECRET=your-webhook-secret \
 - **Contents:** Read
 - **Pull requests:** Write
 - **Checks:** Write
-- **Subscribe to:** `Pull request` event only (`opened`, `synchronize`, `reopened`)
+- **Subscribe to:** `Pull request` (`opened`, `synchronize`, `reopened`) and `Installation` (`deleted`, to purge cached data on uninstall)
 
 ### Environment variables
 
@@ -54,12 +54,26 @@ GITHUB_WEBHOOK_SECRET=your-webhook-secret \
 - `GITHUB_PRIVATE_KEY` or `GITHUB_PRIVATE_KEY_PATH` *(required)* — App PEM private key
 - `GITHUB_WEBHOOK_SECRET` *(required)* — Webhook HMAC-SHA256 secret
 - `PORT` (default: `8080`)
-- `FAIL_ON` (default: `high`) — Check run failure threshold (`high`, `medium`, `low`, `info`, `none`)
-- `QUEUE_SIZE` (default: `64`) — In-process job queue buffer size
+- `FAIL_ON` (default: `high`) — Check failure threshold (`high`, `medium`, `low`, `info`, `none`). Per the implementation plan, only **confirmed** High findings fail when `FAIL_ON=high`.
+- `SQLITE_PATH` (default: `ci-access-diff.db`) — Persistent SQLite path for jobs, installation-scoped blob cache, and run history
+- `QUEUE_SIZE` (default: `64`) — In-process queue buffer size
 - `WORKERS` (default: `2`) — Concurrent worker count
+- `PER_INSTALL_WORKERS` (default: `2`) — Max concurrent jobs per installation
+- `JOB_TIMEOUT_SECONDS` (default: `60`) — Per-job timeout
 - `GITHUB_API_BASE_URL` (optional) — Override API base URL for GitHub Enterprise / testing
 
-Endpoints: `POST /webhook`, `GET /healthz`.
+Endpoints: `POST /webhook`, `GET /healthz`, `GET /metrics`.
+
+## Privacy & Limits
+
+- **No code execution:** CI Access Diff never checks out or runs repository code.
+- **No secret values:** Only secret *names* referenced in YAML are extracted.
+- **Data isolation & retention:** Cached file blobs are strictly scoped by installation ID, expired after 7 days, and purged immediately on `installation` (`deleted`) webhooks.
+- **Limits:** Static analysis cannot inspect compiled binaries or runtime script behavior. Branch protection, environment reviewers, and org event policies may block paths the tool reports. Partial/unresolved references are listed openly in the report so incomplete scans never look clean.
+
+## Security & Support
+
+See [SECURITY.md](SECURITY.md) for vulnerability reporting. Support contact: `support@example.com` *(replace before Marketplace listing)*.
 
 ### Docker
 

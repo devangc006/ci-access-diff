@@ -41,7 +41,7 @@ func TestFixturesEndToEnd(t *testing.T) {
 			name:     "R1 missing permissions reports unknown default",
 			fixture:  "r1_missing_permissions",
 			args:     []string{"--fail-on", "high"},
-			wantExit: 1,
+			wantExit: 0, // Implementation plan §4.4: only confirmed High findings fail by default.
 			contains: []string{"HIGH (R1)", "[unknown default]"},
 		},
 		{
