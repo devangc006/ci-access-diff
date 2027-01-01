@@ -1,0 +1,13 @@
+name: Comment Bot
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+
+jobs:
+  reply:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "thanks for commenting"

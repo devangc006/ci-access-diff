@@ -1,0 +1,129 @@
+package graph
+
+import (
+	"testing"
+
+	"github.com/devangc006/ci-access-diff/internal/parser"
+)
+
+func buildFromYAML(t *testing.T, name, src string) *AccessGraph {
+	t.Helper()
+	pw, err := parser.ParseWorkflow(name, []byte(src))
+	if err != nil {
+		t.Fatalf("parse %s: %v", name, err)
+	}
+	return Build([]*parser.ParsedWorkflow{pw})
+}
+
+func TestBuildPermissionsJobOverridesWorkflow(t *testing.T) {
+	ag := buildFromYAML(t, "ci.yml", `
+name: CI
+on: push
+permissions:
+  contents: write
+jobs:
+  readonly:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - run: echo ok
+  inherits:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo ok
+`)
+	ro := Grant{Actor: ActorWriter, Code: CodeBase, Capability: "token:contents:write", Workflow: "ci.yml", Job: "readonly", Certainty: CertaintyConfirmed}
+	if _, ok := ag.Grants[ro]; ok {
+		t.Fatalf("expected job permissions: contents: read to override workflow write permission")
+	}
+	inh := Grant{Actor: ActorWriter, Code: CodeBase, Capability: "token:contents:write", Workflow: "ci.yml", Job: "inherits", Certainty: CertaintyConfirmed}
+	if _, ok := ag.Grants[inh]; !ok {
+		t.Fatalf("expected job without permissions to inherit workflow contents: write")
+	}
+}
+
+func TestBuildMissingPermissionsIsUnknown(t *testing.T) {
+	ag := buildFromYAML(t, "ci.yml", `
+name: CI
+on: pull_request_target
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - run: npm test
+`)
+	want := Grant{
+		Actor:      ActorFork,
+		Code:       CodePRHead,
+		Capability: CapabilityTokenDefault,
+		Workflow:   "ci.yml",
+		Job:        "test",
+		Certainty:  CertaintyUnknown,
+	}
+	if _, ok := ag.Grants[want]; !ok {
+		t.Fatalf("expected unknown default grant %+v, got %+v", want, ag.Grants)
+	}
+}
+
+func TestBuildConditionalPathIsPossible(t *testing.T) {
+	ag := buildFromYAML(t, "ci.yml", `
+name: CI
+on: pull_request_target
+permissions:
+  contents: read
+jobs:
+  test:
+    if: github.event.label.name == 'safe-to-test'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: install
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm install
+`)
+	want := Grant{
+		Actor:      ActorFork,
+		Code:       CodePRHead,
+		Capability: "secret:NPM_TOKEN",
+		Workflow:   "ci.yml",
+		Job:        "test",
+		Certainty:  CertaintyPossible,
+	}
+	if _, ok := ag.Grants[want]; !ok {
+		t.Fatalf("expected possible grant %+v, got %+v", want, ag.Grants)
+	}
+}
+
+func TestBuildSecretExtractionExcludesGitHubTokenAndSupportsBrackets(t *testing.T) {
+	ag := buildFromYAML(t, "ci.yml", `
+name: CI
+on: push
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH: ${{ secrets.GITHUB_TOKEN }}
+          TOK1: ${{ secrets.NPM_TOKEN }}
+          TOK2: ${{ secrets['DEPLOY_KEY'] }}
+        run: echo ok
+`)
+	if _, ok := ag.Grants[Grant{Actor: ActorWriter, Code: CodeBase, Capability: "secret:GITHUB_TOKEN", Workflow: "ci.yml", Job: "test", Certainty: CertaintyConfirmed}]; ok {
+		t.Fatal("GITHUB_TOKEN should not be emitted as a named secret grant")
+	}
+	for _, name := range []string{"secret:NPM_TOKEN", "secret:DEPLOY_KEY"} {
+		g := Grant{Actor: ActorWriter, Code: CodeBase, Capability: name, Workflow: "ci.yml", Job: "test", Certainty: CertaintyConfirmed}
+		if _, ok := ag.Grants[g]; !ok {
+			t.Fatalf("missing expected grant %+v", g)
+		}
+	}
+}

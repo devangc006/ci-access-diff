@@ -1,0 +1,5 @@
+fail_on: high
+ignore:
+  - rule: R4
+    workflow: release.yml
+    reason: "Needs contents: write to publish releases"

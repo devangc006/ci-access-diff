@@ -1,0 +1,11 @@
+name: PR Caller
+on:
+  pull_request_target:
+
+permissions:
+  contents: read
+
+jobs:
+  invoke:
+    uses: ./.github/workflows/reusable.yml
+    secrets: inherit

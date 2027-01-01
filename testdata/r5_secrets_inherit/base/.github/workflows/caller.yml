@@ -1,0 +1,13 @@
+name: Caller
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  call:
+    uses: ./.github/workflows/reusable.yml
+    secrets:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}

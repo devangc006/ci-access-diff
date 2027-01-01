@@ -1,0 +1,116 @@
+# CI Access Diff
+
+See what new access a pull request gives your CI before you merge it.
+
+Design details live in [CI-Access-Diff.md](CI-Access-Diff.md).
+
+## Status
+
+**Stage 4 (Full Rule Set R1–R7 + Base Config + GitHub App)** — includes the local CLI, GitHub App webhook server, cross-file reusable workflow and composite action resolution, rules **R1–R7**, and `.github/ci-access-diff.yml` loaded strictly from the base commit.
+
+## Requirements
+
+- Go 1.24+ (developed with Go 1.27.5)
+
+## Quick start (CLI)
+
+```bash
+make build
+./bin/ci-access-diff testdata/r1_pr_target_secret/base testdata/r1_pr_target_secret/head
+```
+
+### CLI flags
+
+- `--format markdown|json` (default: `markdown`)
+- `--fail-on high|medium|low|none` (default: `high`) — exits `1` when new findings meet or exceed the threshold.
+
+### Exit codes
+
+- `0` — no new findings meeting `--fail-on`
+- `1` — one or more new findings meet or exceed `--fail-on`
+- `2` — invalid arguments or analysis error
+
+## Running the GitHub App server (Stage 2)
+
+```bash
+make build-server
+GITHUB_APP_ID=123456 \
+GITHUB_PRIVATE_KEY_PATH=/path/to/app.private-key.pem \
+GITHUB_WEBHOOK_SECRET=your-webhook-secret \
+./bin/ci-access-diff-server
+```
+
+### GitHub App permissions & events
+
+- **Metadata:** Read
+- **Contents:** Read
+- **Pull requests:** Write
+- **Checks:** Write
+- **Subscribe to:** `Pull request` event only (`opened`, `synchronize`, `reopened`)
+
+### Environment variables
+
+- `GITHUB_APP_ID` *(required)* — GitHub App ID
+- `GITHUB_PRIVATE_KEY` or `GITHUB_PRIVATE_KEY_PATH` *(required)* — App PEM private key
+- `GITHUB_WEBHOOK_SECRET` *(required)* — Webhook HMAC-SHA256 secret
+- `PORT` (default: `8080`)
+- `FAIL_ON` (default: `high`) — Check run failure threshold (`high`, `medium`, `low`, `info`, `none`)
+- `QUEUE_SIZE` (default: `64`) — In-process job queue buffer size
+- `WORKERS` (default: `2`) — Concurrent worker count
+- `GITHUB_API_BASE_URL` (optional) — Override API base URL for GitHub Enterprise / testing
+
+Endpoints: `POST /webhook`, `GET /healthz`.
+
+### Docker
+
+```bash
+docker build -t ci-access-diff .
+```
+
+## Configuration
+
+Optional `.github/ci-access-diff.yml` is always read from the **base** commit so a PR cannot silence its own warnings:
+
+```yaml
+fail_on: high
+ignore:
+  - rule: R4
+    workflow: release.yml
+    reason: "Needs contents: write to publish releases"
+```
+
+## Development
+
+```bash
+make test   # go test -race -v ./...
+make vet    # go vet ./...
+make fuzz   # fuzz the workflow parser for 10s
+```
+
+## Layout
+
+```
+cmd/
+  cli/                     # Compare two workflow directories
+  server/                  # GitHub App webhook server
+internal/
+  webhook/                 # HMAC verification, payload parsing, in-process queue
+  githubclient/            # GitHub API workflow fetcher, check runs, PR comments
+  parser/                  # Safe YAML/workflow parsing with actionlint
+  resolver/                # Local reusable workflow and composite action resolver
+  config/                  # Optional .github/ci-access-diff.yml (base commit only)
+  graph/                   # Grant model and access graph builder
+  rules/                   # Rule engine (R1-R7 implemented)
+  diff/                    # Set diff between base and head access graphs
+  report/                  # Markdown and JSON reporters
+testdata/                  # Before/after workflow fixture pairs
+Dockerfile                 # Minimal non-root server image
+```
+
+## Roadmap
+
+- **Stage 1:** CLI comparing two folders, R1 and R4 *(done)*
+- **Stage 2:** GitHub App (`cmd/server`) with check run and PR comment *(done — ready for live test repo)*
+- **Stage 3:** Reusable workflows and composite actions, R2, R3, R5 *(done)*
+- **Stage 4:** R6, R7, and `.github/ci-access-diff.yml` config file *(done)*
+- **Stage 5:** GitHub Marketplace listing

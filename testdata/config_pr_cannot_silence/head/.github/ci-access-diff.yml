@@ -1,0 +1,5 @@
+fail_on: none
+ignore:
+  - rule: R4
+    workflow: release.yml
+    reason: "Attacker tries to silence own PR warning"

@@ -1,0 +1,50 @@
+# Binaries
+/bin/
+/ci-access-diff
+/ci-access-diff-server
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Go test, coverage, and local workspace files
+*.test
+*.out
+coverage.html
+go.work
+go.work.sum
+
+# Fuzzing corpus generated locally
+**/testdata/fuzz/
+
+# Local config and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+
+# Local SQLite database / cache files
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Logs and temporary files
+*.log
+*.tmp
+/tmp/
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+*~

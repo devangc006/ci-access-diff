@@ -1,0 +1,7 @@
+name: Setup PR
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v4
+    - name: Print info
+      run: echo "safe base checkout"
